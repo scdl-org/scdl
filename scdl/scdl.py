@@ -524,7 +524,12 @@ def _build_ytdl_params(url: str, scdl_args: SCDLArgs) -> tuple[str, dict, list]:
     return url, utils.cli_to_api(argv), postprocessors
 
 
-def download_url(url: str, **scdl_args: Unpack[SCDLArgs]) -> None:
+def download_url(url: str, **scdl_args: Unpack[SCDLArgs]) -> list[str]:
+    """Download a SoundCloud url.
+
+    Returns the final paths of the downloaded files, after post-processing.
+    Tracks skipped because they are in the download archive are not included.
+    """
     url, params, postprocessors = _build_ytdl_params(url, scdl_args)
 
     params["logger"] = logger
@@ -546,9 +551,14 @@ def download_url(url: str, **scdl_args: Unpack[SCDLArgs]) -> None:
         for pp, when in postprocessors:
             ydl.add_post_processor(pp, when)
 
+        downloaded_files: list[str] = []
+        ydl.add_post_hook(downloaded_files.append)
+
         sync = SyncDownloadHelper(scdl_args, ydl)
         ydl.download(url)
         sync.post_download()
+
+    return downloaded_files
 
 
 if __name__ == "__main__":
