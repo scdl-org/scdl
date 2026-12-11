@@ -94,6 +94,7 @@ Options:
 
 from __future__ import annotations
 
+import collections
 import concurrent.futures
 import configparser
 import importlib
@@ -724,24 +725,49 @@ def _skip_known_drm_filter(base_filter, cache_file: Path):
 
 
 class _ApiRateLimiter:
-    """Spaces out requests to the SoundCloud API across all download threads"""
+    """Spaces out requests to the SoundCloud API across all download threads.
 
-    def __init__(self, min_interval: float) -> None:
+    SoundCloud answers HTTP 429 after ~600 requests in 10 minutes, so once max_requests were sent
+    within window seconds, requests slow down instead of running into the limit and its long pauses.
+    """
+
+    def __init__(self, min_interval: float, max_requests: int, window: float) -> None:
         self._lock = threading.Lock()
         self._min_interval = min_interval
+        self._max_requests = max_requests
+        self._window = window
+        self._sent: collections.deque[float] = collections.deque()
         self._next_at = 0.0
+        self._paused_until = 0.0
 
     def wait(self) -> None:
         with self._lock:
             now = time.monotonic()
             at = max(now, self._next_at)
+            while self._sent and self._sent[0] <= at - self._window:
+                self._sent.popleft()
+            if len(self._sent) >= self._max_requests:
+                at = self._sent[-self._max_requests] + self._window
+            self._sent.append(at)
             self._next_at = at + self._min_interval
         if at > now:
             time.sleep(at - now)
 
     def pause(self, seconds: float) -> None:
         with self._lock:
-            self._next_at = max(self._next_at, time.monotonic() + seconds)
+            self._paused_until = max(self._paused_until, time.monotonic() + seconds)
+            self._next_at = max(self._next_at, self._paused_until)
+
+    def status(self) -> tuple[str, float] | None:
+        """("paused", seconds left) after an HTTP 429, ("throttled", 0) while the budget is used up"""
+        with self._lock:
+            now = time.monotonic()
+            if self._paused_until > now:
+                return "paused", self._paused_until - now
+            recent = sum(1 for t in self._sent if t > now - self._window)
+            if recent >= self._max_requests and self._next_at > now:
+                return "throttled", 0.0
+            return None
 
 
 _SOUNDCLOUD_API_HOSTS = {
@@ -752,7 +778,13 @@ _SOUNDCLOUD_API_HOSTS = {
     "api-v2.soundcloud.com",
     "api-auth.soundcloud.com",
 }
-_api_limiter = _ApiRateLimiter(0.25)
+# leaves room for the requests the web UI makes for search and preview
+_api_limiter = _ApiRateLimiter(0.25, max_requests=500, window=600)
+
+
+def api_wait_status() -> tuple[str, float] | None:
+    """Whether downloads are waiting on the SoundCloud API rate limit, see _ApiRateLimiter.status()"""
+    return _api_limiter.status()
 
 
 class _ScdlYoutubeDL(YoutubeDL):

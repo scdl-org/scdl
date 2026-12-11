@@ -109,6 +109,8 @@ class Job:
             "created": self.created,
             "finished": self.finished,
             "position": self.position,
+            # only one job runs at a time, so the rate limit state belongs to the running one
+            "api_wait": cli.api_wait_status() if self.status == "running" else None,
             "items": list(self.items.values()),
             "files": self.files,
             "log": list(self.log)[-120:],

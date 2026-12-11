@@ -211,6 +211,7 @@ details > summary { cursor: pointer; color: var(--muted); font-size: 13px; margi
 .log .w { color: var(--warn); }
 .cmd { font: 11.5px ui-monospace, Consolas, monospace; color: var(--muted); word-break: break-all; margin-top: 6px; }
 .error-msg { color: var(--err); font-size: 12.5px; margin-top: 6px; }
+.rate-msg { color: var(--warn); font-size: 12.5px; margin-top: 6px; }
 .empty { color: var(--muted); text-align: center; padding: 28px 8px; }
 .spinner { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; vertical-align: middle; }
 @keyframes spin { to { transform: rotate(360deg); } }

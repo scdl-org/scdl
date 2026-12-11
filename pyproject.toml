@@ -12,6 +12,10 @@ dependencies = [
     "mutagen>=1.47.0",
     "soundcloud-v2>=1.6.1",
     "yt-dlp[curl-cffi]>=2026.8.19",
+    # yt-dlp's requests handler reuses connections; without it every HLS fragment opens a new
+    # one and a single lost packet stalls a track for 1-15s
+    "requests>=2.32.2",
+    "urllib3>=2.0.2",
 ]
 classifiers = [
     "Programming Language :: Python",

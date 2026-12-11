@@ -246,7 +246,10 @@ function Job({ job, onCancel, onOpen }) {
           : html`<span>Preparando…</span>`}
         ${working.length > 1 ? html`<span>${working.length} a la vez</span>` : null}
         ${speed ? html`<span>${fmtSpeed(speed)}</span>` : null}
-      </div>`}
+      </div>
+      ${job.api_wait && html`<div class="rate-msg">${job.api_wait[0] === "paused"
+        ? `SoundCloud pidió una pausa por exceso de peticiones: se reanuda en ${Math.ceil(job.api_wait[1])} s`
+        : "Límite de peticiones de SoundCloud alcanzado: se sigue descargando, más despacio"}</div>`}`}
     ${job.status !== "running" && job.status !== "queued" && html`
       <div class="meta" style="margin-top:6px">
         <span>${done || existed || job.status !== "done"
