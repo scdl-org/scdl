@@ -84,6 +84,9 @@ import shlex
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
+from urllib import request
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 
 from docopt import docopt
 from soundcloud import (
@@ -381,21 +384,57 @@ def _build_ytdl_format_specifier(scdl_args: SCDLArgs) -> str:
     return fmt
 
 
+class _NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        # Inspect the share link's Location header before contacting its destination.
+        return None
+
+
+def _resolve_share_url(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.netloc.lower() != "on.soundcloud.com":
+        return url
+
+    opener = request.build_opener(_NoRedirect())
+    try:
+        with opener.open(request.Request(url), timeout=10):
+            pass
+    except HTTPError as error:
+        with error:
+            destination = error.headers.get("Location", "")
+            parts = urlsplit(destination)
+            if (
+                error.code in (301, 302, 303, 307, 308)
+                and parts.scheme == "https"
+                and parts.netloc.lower() in ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com")
+            ):
+                return destination
+    except URLError as error:
+        raise ValueError("Could not resolve SoundCloud share link") from error
+
+    raise ValueError("SoundCloud share link did not redirect to a SoundCloud URL")
+
+
 def _build_ytdl_params(url: str, scdl_args: SCDLArgs) -> tuple[str, dict, list]:
     # return download url, ytdl params, and postprocessors
 
+    suffix = None
     if scdl_args.get("a"):
         pass
     elif scdl_args.get("t"):
-        url = posixpath.join(url, "tracks")
+        suffix = "tracks"
     elif scdl_args.get("f"):
-        url = posixpath.join(url, "likes")
+        suffix = "likes"
     elif scdl_args.get("C"):
-        url = posixpath.join(url, "comments")
+        suffix = "comments"
     elif scdl_args.get("p"):
-        url = posixpath.join(url, "sets")
+        suffix = "sets"
     elif scdl_args.get("r"):
-        url = posixpath.join(url, "reposts")
+        suffix = "reposts"
+
+    if suffix:
+        parts = urlsplit(url)
+        url = parts._replace(path=posixpath.join(parts.path, suffix)).geturl()
 
     params: dict = {}
 
@@ -525,6 +564,12 @@ def _build_ytdl_params(url: str, scdl_args: SCDLArgs) -> tuple[str, dict, list]:
 
 
 def download_url(url: str, **scdl_args: Unpack[SCDLArgs]) -> None:
+    try:
+        url = _resolve_share_url(url)
+    except ValueError as error:
+        logger.error(str(error))
+        sys.exit(1)
+
     url, params, postprocessors = _build_ytdl_params(url, scdl_args)
 
     params["logger"] = logger
