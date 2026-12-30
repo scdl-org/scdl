@@ -93,7 +93,7 @@ from soundcloud import (
     User,
 )
 from yt_dlp import YoutubeDL
-from yt_dlp.utils import locked_file
+from yt_dlp.utils import Config, locked_file
 
 from scdl import utils
 from scdl.patches.mutagen_postprocessor import MutagenPP
@@ -519,15 +519,13 @@ def _build_ytdl_params(url: str, scdl_args: SCDLArgs) -> tuple[str, dict, list]:
             argv.append(param)
             argv.append(value)
 
-    logger.debug(f"[debug] yt-dlp args: {url} {' '.join(argv)}")
+    logger.debug(f"[debug] yt-dlp args: {url} {' '.join(Config.hide_login_info(argv))}")
 
     return url, utils.cli_to_api(argv), postprocessors
 
 
 def download_url(url: str, **scdl_args: Unpack[SCDLArgs]) -> None:
     url, params, postprocessors = _build_ytdl_params(url, scdl_args)
-
-    params["logger"] = logger
 
     # we handle this with custom MutagenPP for now
     params["postprocessors"] = [
@@ -539,6 +537,13 @@ def download_url(url: str, **scdl_args: Unpack[SCDLArgs]) -> None:
         argv = shlex.split(yt_dlp_args)
         overrides = utils.cli_to_api(argv)
         params = {**params, **overrides}
+
+    # yt-dlp's Python API prints its raw params in verbose mode.
+    # Redact the effective credentials from its logs without changing those params.
+    params["logger"] = utils.CredentialRedactingLogger(
+        logger,
+        [params.get(key) for key in ("password", "videopassword", "ap_password")],
+    )
 
     with YoutubeDL(params) as ydl:
         if scdl_args["client_id"]:
