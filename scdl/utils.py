@@ -1,4 +1,4 @@
-from logging import Logger
+from logging import Logger, LoggerAdapter
 
 import yt_dlp
 import yt_dlp.options
@@ -47,3 +47,26 @@ class YTLogger(Logger):
             super().debug(msg, *args, **kwargs)
         else:
             self.info(msg, *args, **kwargs)
+
+
+class CredentialRedactingLogger(LoggerAdapter):
+    def __init__(self, logger, credentials):
+        super().__init__(logger, {})
+        # Include repr-escaped values, as yt-dlp logs a repr of its parameter dict.
+        self._credentials = sorted(
+            {form for value in credentials if isinstance(value, str) and value for form in (value, repr(value)[1:-1])},
+            key=len,
+            reverse=True,
+        )
+
+    def debug(self, msg, *args, **kwargs):
+        # YTLogger routes yt-dlp progress/info messages via debug(), even when
+        # the underlying logger is not enabled for DEBUG.
+        msg, kwargs = self.process(msg, kwargs)
+        self.logger.debug(msg, *args, **kwargs)
+
+    def process(self, msg, kwargs):
+        if isinstance(msg, str):
+            for credential in self._credentials:
+                msg = msg.replace(credential, "PRIVATE")
+        return msg, kwargs
